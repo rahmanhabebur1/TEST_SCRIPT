@@ -1,469 +1,325 @@
--- ==========================================
--- MD_GAMER SCRIPT
--- Features: Floating 🗝️ Icon, Unique UI,
---           View Chest ESP (Diamond/Gold/Silver),
---           God Mode (No-Gravity + Joystick Normal Speed + Instant Stop + Noclip)
--- ==========================================
-
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
-
+local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 
--- States
-local chestEspEnabled = false
-local godModeEnabled = false
-local espObjects = {}
-local bodyVelocity = nil
-local bodyGyro = nil
+local ESP_ENABLED = false
+local connections = {}
+local playerVisuals = {}
 
--- Helper: Safe Parent for GUI
-local function getGuiParent()
-	local success, result = pcall(function()
-		return CoreGui:FindFirstChild("RobloxGui") or CoreGui
+local COLOR_RED = Color3.fromRGB(255, 50, 50)
+local COLOR_YELLOW = Color3.fromRGB(255, 220, 40)
+local COLOR_GREEN = Color3.fromRGB(50, 235, 95)
+local COLOR_BLUE = Color3.fromRGB(55, 140, 255)
+
+local function getUIParent()
+	if gethui then
+		local ok, hui = pcall(gethui)
+		if ok and hui then
+			return hui
+		end
+	end
+	local okCore, core = pcall(function()
+		return game:GetService("CoreGui")
 	end)
-	if success and result then
-		return result
+	if okCore and core then
+		return core
 	end
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- ==========================================
--- CHEST ESP SYSTEM
--- ==========================================
-local function classifyChest(instance)
-	local fullText = string.lower(instance.Name)
-	if instance.Parent and instance.Parent:IsA("Model") then
-		fullText = fullText .. " " .. string.lower(instance.Parent.Name)
+pcall(function()
+	local parent = getUIParent()
+	local oldGui = parent:FindFirstChild("FFZ_ESP_UI")
+	if oldGui then
+		oldGui:Destroy()
 	end
+end)
 
-	if string.find(fullText, "diamond") then
-		return "Diamond Chest", Color3.fromRGB(0, 235, 255)
-	elseif string.find(fullText, "gold") then
-		return "Gold Chest", Color3.fromRGB(255, 204, 0)
-	elseif string.find(fullText, "silver") then
-		return "Silver Chest", Color3.fromRGB(205, 215, 230)
-	elseif string.find(fullText, "chest") then
-		return "Chest", Color3.fromRGB(165, 120, 255)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FFZ_ESP_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 999999
+ScreenGui.Parent = getUIParent()
+
+local FloatingIcon = Instance.new("TextButton")
+FloatingIcon.Name = "FF_Icon"
+FloatingIcon.Size = UDim2.new(0, 46, 0, 46)
+FloatingIcon.Position = UDim2.new(0.07, 0, 0.25, 0)
+FloatingIcon.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+FloatingIcon.BackgroundTransparency = 0.1
+FloatingIcon.Text = "FF"
+FloatingIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
+FloatingIcon.Font = Enum.Font.GothamBlack
+FloatingIcon.TextSize = 18
+FloatingIcon.BorderSizePixel = 0
+FloatingIcon.Active = true
+FloatingIcon.Parent = ScreenGui
+
+Instance.new("UICorner", FloatingIcon).CornerRadius = UDim.new(1, 0)
+
+local IconStroke = Instance.new("UIStroke")
+IconStroke.Color = Color3.fromRGB(255, 70, 70)
+IconStroke.Thickness = 1.5
+IconStroke.Parent = FloatingIcon
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 190, 0, 96)
+MainFrame.Position = UDim2.new(0.15, 0, 0.25, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+MainFrame.BackgroundTransparency = 0.08
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -16, 0, 24)
+TitleLabel.Position = UDim2.new(0, 8, 0, 6)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "FFZ MAX"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextSize = 12
+TitleLabel.Parent = MainFrame
+
+local EspToggle = Instance.new("TextButton")
+EspToggle.Size = UDim2.new(1, -24, 0, 38)
+EspToggle.Position = UDim2.new(0, 12, 0, 38)
+EspToggle.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
+EspToggle.Text = "ESP: OFF"
+EspToggle.TextColor3 = Color3.fromRGB(240, 240, 245)
+EspToggle.Font = Enum.Font.GothamBold
+EspToggle.TextSize = 13
+EspToggle.BorderSizePixel = 0
+EspToggle.Parent = MainFrame
+
+Instance.new("UICorner", EspToggle).CornerRadius = UDim.new(0, 8)
+
+local dragging = false
+local dragStart, startPos
+local moved = false
+
+table.insert(connections, FloatingIcon.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		moved = false
+		dragStart = input.Position
+		startPos = FloatingIcon.Position
 	end
-	return nil, nil
+end))
+
+table.insert(connections, UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 6 then
+			moved = true
+		end
+		FloatingIcon.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end))
+
+table.insert(connections, UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if dragging and not moved then
+			MainFrame.Visible = not MainFrame.Visible
+		end
+		dragging = false
+	end
+end))
+local function isTeammate(player)
+	if not LocalPlayer.Team or not player.Team then
+		return false
+	end
+	return LocalPlayer.Team == player.Team
 end
 
-local function getChestAdornee(instance)
-	if instance:IsA("BasePart") then
-		return instance
-	elseif instance:IsA("Model") then
-		if instance.PrimaryPart then
-			return instance.PrimaryPart
-		end
-		for _, child in ipairs(instance:GetDescendants()) do
-			if child:IsA("BasePart") then
-				return child
-			end
+local function isBehindWall(character, targetPart)
+	local camera = workspace.CurrentCamera
+	if not camera or not targetPart then
+		return true
+	end
+
+	local origin = camera.CFrame.Position
+	local direction = targetPart.Position - origin
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+
+	local ignoreList = {}
+	if LocalPlayer.Character then
+		table.insert(ignoreList, LocalPlayer.Character)
+	end
+	table.insert(ignoreList, character)
+	params.FilterDescendantsInstances = ignoreList
+
+	local result = workspace:Raycast(origin, direction, params)
+	return result ~= nil
+end
+
+local function getEquippedWeapon(character)
+	if not character then
+		return nil
+	end
+	for _, item in ipairs(character:GetChildren()) do
+		if item:IsA("Tool") then
+			return item
 		end
 	end
 	return nil
 end
 
-local function clearAllChestESP()
-	for _, item in ipairs(espObjects) do
-		if item and item.Parent then
-			item:Destroy()
-		end
-	end
-	table.clear(espObjects)
-end
-
-local function createChestESP(adornee, labelText, color)
-	if not adornee or not adornee.Parent then return end
-
-	-- Avoid duplicate ESP on same chest
-	if adornee:FindFirstChild("MD_ChestESP") then return end
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "MD_ChestESP"
-	billboard.Adornee = adornee
-	billboard.Size = UDim2.new(0, 130, 0, 28)
-	billboard.StudsOffset = Vector3.new(0, 2.5, 0)
-	billboard.AlwaysOnTop = true
-	billboard.Parent = adornee
-
-	local tag = Instance.new("TextLabel")
-	tag.Size = UDim2.new(1, 0, 1, 0)
-	tag.BackgroundColor3 = Color3.fromRGB(16, 14, 26)
-	tag.BackgroundTransparency = 0.25
-	tag.BorderSizePixel = 0
-	tag.Text = labelText
-	tag.TextColor3 = color
-	tag.TextStrokeTransparency = 0.2
-	tag.Font = Enum.Font.GothamBold
-	tag.TextSize = 12
-	tag.Parent = billboard
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = tag
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = 1
-	stroke.Transparency = 0.35
-	stroke.Parent = tag
-
-	table.insert(espObjects, billboard)
-end
-
-local function refreshChestESP()
-	clearAllChestESP()
-	if not chestEspEnabled then return end
-
-	for _, obj in ipairs(workspace:GetDescendants()) do
-		local chestName, chestColor = classifyChest(obj)
-		if chestName then
-			local adornee = getChestAdornee(obj)
-			if adornee then
-				createChestESP(adornee, chestName, chestColor)
+local function clearPlayerVisual(player)
+	local data = playerVisuals[player]
+	if data then
+		pcall(function()
+			if data.bodyHighlight then
+				data.bodyHighlight:Destroy()
 			end
-		end
+			if data.weaponHighlight then
+				data.weaponHighlight:Destroy()
+			end
+			if data.billboard then
+				data.billboard:Destroy()
+			end
+		end)
+		playerVisuals[player] = nil
 	end
 end
 
-task.spawn(function()
-	while true do
-		if chestEspEnabled then
-			refreshChestESP()
-		end
-		task.wait(2.5)
-	end
-end)
-
--- ==========================================
--- GOD MODE SYSTEM (No-Gravity + Joystick Normal Speed + Instant Stop + Noclip)
--- ==========================================
-local function cleanupGodForces()
-	if bodyVelocity then
-		bodyVelocity:Destroy()
-		bodyVelocity = nil
-	end
-	if bodyGyro then
-		bodyGyro:Destroy()
-		bodyGyro = nil
+local function clearAllESP()
+	for player in pairs(playerVisuals) do
+		clearPlayerVisual(player)
 	end
 end
 
-local function setupGodForces(hrp)
-	cleanupGodForces()
-	if not hrp then return end
-
-	bodyVelocity = Instance.new("BodyVelocity")
-	bodyVelocity.Name = "MD_GodVelocity"
-	bodyVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-	bodyVelocity.Velocity = Vector3.zero
-	bodyVelocity.Parent = hrp
-
-	bodyGyro = Instance.new("BodyGyro")
-	bodyGyro.Name = "MD_GodGyro"
-	bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	bodyGyro.P = 5000
-	bodyGyro.CFrame = hrp.CFrame
-	bodyGyro.Parent = hrp
-end
-
-local function applyNoclipToCharacter(character, state)
-	if not character then return end
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = not state
-		end
-	end
-end
-
-local function setGodMode(enabled)
-	godModeEnabled = enabled
-	local character = LocalPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local hrp = character and character:FindFirstChild("HumanoidRootPart")
-
-	if enabled then
-		if humanoid then
-			humanoid.PlatformStand = false
-		end
-		if hrp then
-			setupGodForces(hrp)
-		end
-		applyNoclipToCharacter(character, true)
-	else
-		cleanupGodForces()
-		applyNoclipToCharacter(character, false)
-		if humanoid then
-			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-		end
-	end
-end
-
--- Continuous loop for Noclip + Joystick Movement + Instant Stop when released
-RunService.Heartbeat:Connect(function()
-	local character = LocalPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local hrp = character and character:FindFirstChild("HumanoidRootPart")
-
-	if not godModeEnabled then
-		if bodyVelocity or bodyGyro then
-			cleanupGodForces()
-		end
+local function ensurePlayerVisual(player)
+	if player == LocalPlayer or not ESP_ENABLED then
+		clearPlayerVisual(player)
 		return
 	end
 
-	if not character or not humanoid or not hrp then return end
+	local char = player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	local head = char and char:FindFirstChild("Head")
 
-	-- Keep walls/ground pass-through active
-	applyNoclipToCharacter(character, true)
-
-	if not bodyVelocity or not bodyVelocity.Parent or not bodyGyro or not bodyGyro.Parent then
-		setupGodForces(hrp)
+	if not char or not humanoid or humanoid.Health <= 0 or not head then
+		clearPlayerVisual(player)
+		return
 	end
 
-	local moveDir = humanoid.MoveDirection
-	local moveSpeed = humanoid.WalkSpeed > 0 and humanoid.WalkSpeed or 16
+	local data = playerVisuals[player]
+	if not data or data.character ~= char then
+		clearPlayerVisual(player)
 
-	if moveDir.Magnitude > 0.05 then
-		-- Move along joystick/input direction at normal walk speed
-		local flatDir = Vector3.new(moveDir.X, 0, moveDir.Z)
-		if flatDir.Magnitude > 0 then
-			flatDir = flatDir.Unit
-			bodyVelocity.Velocity = flatDir * moveSpeed
-			bodyGyro.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flatDir)
-		else
-			bodyVelocity.Velocity = Vector3.zero
-		end
+		local bodyHL = Instance.new("Highlight")
+		bodyHL.Name = "FF_BodyHL"
+		bodyHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		bodyHL.FillTransparency = 0.45
+		bodyHL.OutlineTransparency = 0
+		bodyHL.Adornee = char
+		bodyHL.Parent = char
+
+		local weaponHL = Instance.new("Highlight")
+		weaponHL.Name = "FF_WeaponHL"
+		weaponHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		weaponHL.FillTransparency = 0.35
+		weaponHL.OutlineTransparency = 0
+		weaponHL.Parent = char
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "FF_NameTag"
+		bb.Adornee = head
+		bb.Size = UDim2.new(0, 140, 0, 24)
+		bb.StudsOffset = Vector3.new(0, 2.2, 0)
+		bb.AlwaysOnTop = true
+		bb.Parent = head
+
+		local nameLabel = Instance.new("TextLabel")
+		nameLabel.Size = UDim2.new(1, 0, 1, 0)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.BorderSizePixel = 0
+		nameLabel.Text = player.Name
+		nameLabel.Font = Enum.Font.GothamBold
+		nameLabel.TextSize = 13
+		nameLabel.TextStrokeTransparency = 0.2
+		nameLabel.Parent = bb
+
+		data = {
+			character = char,
+			head = head,
+			bodyHighlight = bodyHL,
+			weaponHighlight = weaponHL,
+			billboard = bb,
+			nameLabel = nameLabel
+		}
+		playerVisuals[player] = data
+	end
+
+	local weapon = getEquippedWeapon(char)
+	if weapon then
+		data.weaponHighlight.Adornee = weapon
+		data.weaponHighlight.Enabled = true
 	else
-		-- Instant stop right where released
-		bodyVelocity.Velocity = Vector3.zero
-		bodyGyro.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + hrp.CFrame.LookVector)
+		data.weaponHighlight.Adornee = nil
+		data.weaponHighlight.Enabled = false
 	end
-end)
 
-LocalPlayer.CharacterAdded:Connect(function(char)
-	task.wait(0.4)
-	if godModeEnabled then
-		setGodMode(true)
-	end
-	if chestEspEnabled then
-		refreshChestESP()
-	end
-end)
+	local teammate = isTeammate(player)
+	local blocked = isBehindWall(char, head)
+	local activeColor
 
--- ==========================================
--- UNIQUE UI (Floating 🗝️ Icon + MD_GAMER SCRIPT Panel)
--- ==========================================
-local oldGui = getGuiParent():FindFirstChild("MD_GAMER_GUI")
-if oldGui then
-	oldGui:Destroy()
+	if teammate then
+		activeColor = blocked and COLOR_BLUE or COLOR_GREEN
+		data.nameLabel.TextColor3 = COLOR_GREEN
+	else
+		activeColor = blocked and COLOR_YELLOW or COLOR_RED
+		data.nameLabel.TextColor3 = COLOR_RED
+	end
+
+	data.bodyHighlight.FillColor = activeColor
+	data.bodyHighlight.OutlineColor = activeColor
+
+	if data.weaponHighlight.Enabled then
+		data.weaponHighlight.FillColor = activeColor
+		data.weaponHighlight.OutlineColor = activeColor
+	end
 end
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "MD_GAMER_GUI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = getGuiParent()
+table.insert(connections, EspToggle.MouseButton1Click:Connect(function()
+	ESP_ENABLED = not ESP_ENABLED
+	if ESP_ENABLED then
+		EspToggle.Text = "ESP: ON"
+		EspToggle.BackgroundColor3 = Color3.fromRGB(32, 130, 75)
+	else
+		EspToggle.Text = "ESP: OFF"
+		EspToggle.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
+		clearAllESP()
+	end
+end))
 
--- Helper for smooth dragging without blocking gameplay
-local function makeDraggable(guiObject)
-	local dragging = false
-	local dragInput = nil
-	local dragStart = nil
-	local startPos = nil
+table.insert(connections, RunService.RenderStepped:Connect(function()
+	if not ESP_ENABLED then
+		return
+	end
 
-	guiObject.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = guiObject.Position
-
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			pcall(function()
+				ensurePlayerVisual(player)
 			end)
 		end
-	end)
-
-	guiObject.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if input == dragInput and dragging then
-			local delta = input.Position - dragStart
-			guiObject.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-end
-
--- Floating 🗝️ Toggle Icon (Visible immediately on script start)
-local KeyButton = Instance.new("TextButton")
-KeyButton.Name = "FloatingKeyIcon"
-KeyButton.Size = UDim2.new(0, 48, 0, 48)
-KeyButton.Position = UDim2.new(0, 18, 0.36, 0)
-KeyButton.BackgroundColor3 = Color3.fromRGB(20, 17, 36)
-KeyButton.BorderSizePixel = 0
-KeyButton.Text = "🗝️"
-KeyButton.TextSize = 24
-KeyButton.Font = Enum.Font.GothamBold
-KeyButton.Parent = ScreenGui
-
-local KeyCorner = Instance.new("UICorner")
-KeyCorner.CornerRadius = UDim.new(1, 0)
-KeyCorner.Parent = KeyButton
-
-local KeyStroke = Instance.new("UIStroke")
-KeyStroke.Color = Color3.fromRGB(0, 235, 255)
-KeyStroke.Thickness = 2
-KeyStroke.Parent = KeyButton
-
-local KeyGradient = Instance.new("UIGradient")
-KeyGradient.Color = ColorSequence.new{
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 24, 58)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 24, 38))
-}
-KeyGradient.Rotation = 45
-KeyGradient.Parent = KeyButton
-
-makeDraggable(KeyButton)
-
--- Main Menu Frame (Hidden until 🗝️ is clicked)
-local MainPanel = Instance.new("Frame")
-MainPanel.Name = "MainMenu"
-MainPanel.Size = UDim2.new(0, 250, 0, 178)
-MainPanel.Position = UDim2.new(0.5, -125, 0.35, -89)
-MainPanel.BackgroundColor3 = Color3.fromRGB(16, 14, 26)
-MainPanel.BorderSizePixel = 0
-MainPanel.Visible = false
-MainPanel.Parent = ScreenGui
-
-local PanelCorner = Instance.new("UICorner")
-PanelCorner.CornerRadius = UDim.new(0, 14)
-PanelCorner.Parent = MainPanel
-
-local PanelStroke = Instance.new("UIStroke")
-PanelStroke.Color = Color3.fromRGB(130, 85, 255)
-PanelStroke.Thickness = 1.6
-PanelStroke.Parent = MainPanel
-
-local PanelGradient = Instance.new("UIGradient")
-PanelGradient.Color = ColorSequence.new{
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 18, 38)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 15, 26))
-}
-PanelGradient.Rotation = 135
-PanelGradient.Parent = MainPanel
-
-makeDraggable(MainPanel)
-
--- Top Header with MD_GAMER SCRIPT
-local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 42)
-Header.BackgroundColor3 = Color3.fromRGB(28, 22, 50)
-Header.BorderSizePixel = 0
-Header.Parent = MainPanel
-
-local HeaderCorner = Instance.new("UICorner")
-HeaderCorner.CornerRadius = UDim.new(0, 14)
-HeaderCorner.Parent = Header
-
-local AccentLine = Instance.new("Frame")
-AccentLine.Size = UDim2.new(1, -24, 0, 2)
-AccentLine.Position = UDim2.new(0, 12, 1, -2)
-AccentLine.BackgroundColor3 = Color3.fromRGB(0, 235, 255)
-AccentLine.BorderSizePixel = 0
-AccentLine.Parent = Header
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -16, 1, 0)
-TitleLabel.Position = UDim2.new(0, 8, 0, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "MD_GAMER SCRIPT"
-TitleLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
-TitleLabel.Font = Enum.Font.GothamBlack
-TitleLabel.TextSize = 15
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Center
-TitleLabel.Parent = Header
-
--- Helper for Styled Option Buttons
-local function createOptionButton(name, yPos)
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Size = UDim2.new(1, -28, 0, 44)
-	btn.Position = UDim2.new(0, 14, 0, yPos)
-	btn.BackgroundColor3 = Color3.fromRGB(26, 24, 42)
-	btn.BorderSizePixel = 0
-	btn.Text = name .. " : OFF"
-	btn.TextColor3 = Color3.fromRGB(205, 210, 230)
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 13
-	btn.Parent = MainPanel
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = btn
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(75, 65, 120)
-	stroke.Thickness = 1.2
-	stroke.Parent = btn
-
-	return btn, stroke
-end
-
-local ViewChestBtn, ChestStroke = createOptionButton("View Chest", 56)
-local GodModeBtn, GodStroke = createOptionButton("God Mode", 112)
-
--- Toggle Main Menu via 🗝️ Icon
-KeyButton.MouseButton1Click:Connect(function()
-	MainPanel.Visible = not MainPanel.Visible
-end)
-
--- View Chest Button Logic
-ViewChestBtn.MouseButton1Click:Connect(function()
-	chestEspEnabled = not chestEspEnabled
-	if chestEspEnabled then
-		ViewChestBtn.Text = "View Chest : ON"
-		ViewChestBtn.BackgroundColor3 = Color3.fromRGB(16, 65, 82)
-		ViewChestBtn.TextColor3 = Color3.fromRGB(0, 245, 255)
-		ChestStroke.Color = Color3.fromRGB(0, 245, 255)
-		refreshChestESP()
-	else
-		ViewChestBtn.Text = "View Chest : OFF"
-		ViewChestBtn.BackgroundColor3 = Color3.fromRGB(26, 24, 42)
-		ViewChestBtn.TextColor3 = Color3.fromRGB(205, 210, 230)
-		ChestStroke.Color = Color3.fromRGB(75, 65, 120)
-		clearAllChestESP()
 	end
-end)
+end))
 
--- God Mode Button Logic
-GodModeBtn.MouseButton1Click:Connect(function()
-	local nextState = not godModeEnabled
-	setGodMode(nextState)
-
-	if nextState then
-		GodModeBtn.Text = "God Mode : ON"
-		GodModeBtn.BackgroundColor3 = Color3.fromRGB(68, 28, 98)
-		GodModeBtn.TextColor3 = Color3.fromRGB(220, 175, 255)
-		GodStroke.Color = Color3.fromRGB(190, 120, 255)
-	else
-		GodModeBtn.Text = "God Mode : OFF"
-		GodModeBtn.BackgroundColor3 = Color3.fromRGB(26, 24, 42)
-		GodModeBtn.TextColor3 = Color3.fromRGB(205, 210, 230)
-		GodStroke.Color = Color3.fromRGB(75, 65, 120)
-	end
-end)
+table.insert(connections, Players.PlayerRemoving:Connect(function(player)
+	clearPlayerVisual(player)
+end))
