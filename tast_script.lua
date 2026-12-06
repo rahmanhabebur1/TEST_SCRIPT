@@ -7,10 +7,10 @@ local ESP_ENABLED = false
 local connections = {}
 local playerVisuals = {}
 
-local COLOR_RED = Color3.fromRGB(255, 50, 50)
-local COLOR_YELLOW = Color3.fromRGB(255, 220, 40)
-local COLOR_GREEN = Color3.fromRGB(50, 235, 95)
-local COLOR_BLUE = Color3.fromRGB(55, 140, 255)
+local COLOR_RED = Color3.fromRGB(255, 45, 45)
+local COLOR_YELLOW = Color3.fromRGB(255, 225, 35)
+local COLOR_GREEN = Color3.fromRGB(45, 240, 90)
+local COLOR_BLUE = Color3.fromRGB(50, 145, 255)
 
 local function getUIParent()
 	if gethui then
@@ -30,16 +30,18 @@ end
 
 pcall(function()
 	local parent = getUIParent()
-	local oldGui = parent:FindFirstChild("FFZ_ESP_UI")
+	local oldGui = parent:FindFirstChild("FFZ_Clean_ESP")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "FFZ_ESP_UI"
+ScreenGui.Name = "FFZ_Clean_ESP"
 ScreenGui.ResetOnSpawn = false
-ScreenGui.DisplayOrder = 999999
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder = 2147483647
 ScreenGui.Parent = getUIParent()
 
 local FloatingIcon = Instance.new("TextButton")
@@ -47,7 +49,7 @@ FloatingIcon.Name = "FF_Icon"
 FloatingIcon.Size = UDim2.new(0, 46, 0, 46)
 FloatingIcon.Position = UDim2.new(0.07, 0, 0.25, 0)
 FloatingIcon.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-FloatingIcon.BackgroundTransparency = 0.1
+FloatingIcon.BackgroundTransparency = 0.08
 FloatingIcon.Text = "FF"
 FloatingIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
 FloatingIcon.Font = Enum.Font.GothamBlack
@@ -68,7 +70,7 @@ MainFrame.Name = "MainFrame"
 MainFrame.Size = UDim2.new(0, 190, 0, 96)
 MainFrame.Position = UDim2.new(0.15, 0, 0.25, 0)
 MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-MainFrame.BackgroundTransparency = 0.08
+MainFrame.BackgroundTransparency = 0.06
 MainFrame.BorderSizePixel = 0
 MainFrame.Visible = false
 MainFrame.Active = true
@@ -142,6 +144,22 @@ local function isTeammate(player)
 	return LocalPlayer.Team == player.Team
 end
 
+local function isValidCharacter(char)
+	if not char or not char:IsDescendantOf(workspace) then
+		return false, nil, nil
+	end
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	local head = char:FindFirstChild("Head")
+	local root = char:FindFirstChild("HumanoidRootPart") or head
+	if not humanoid or humanoid.Health <= 0 or not head or not root then
+		return false, nil, nil
+	end
+	if head.Position.Magnitude < 2 or root.Position.Magnitude < 2 then
+		return false, nil, nil
+	end
+	return true, head, root
+end
+
 local function isBehindWall(character, targetPart)
 	local camera = workspace.CurrentCamera
 	if not camera or not targetPart then
@@ -153,6 +171,7 @@ local function isBehindWall(character, targetPart)
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
 
 	local ignoreList = {}
 	if LocalPlayer.Character then
@@ -172,6 +191,11 @@ local function getEquippedWeapon(character)
 	for _, item in ipairs(character:GetChildren()) do
 		if item:IsA("Tool") then
 			return item
+		end
+	end
+	for _, model in ipairs(character:GetChildren()) do
+		if model:IsA("Model") and (model.Name:lower():find("gun") or model.Name:lower():find("weapon")) then
+			return model
 		end
 	end
 	return nil
@@ -199,6 +223,29 @@ local function clearAllESP()
 	for player in pairs(playerVisuals) do
 		clearPlayerVisual(player)
 	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			for _, obj in ipairs(plr.Character:GetDescendants()) do
+				if obj:IsA("Highlight") and (obj.Name == "FF_BodyHL" or obj.Name == "FF_WeaponHL") then
+					pcall(function()
+						obj:Destroy()
+					end)
+				end
+			end
+		end
+	end
+end
+
+local function setVisualEnabled(data, state)
+	if data.bodyHighlight then
+		data.bodyHighlight.Enabled = state
+	end
+	if data.weaponHighlight then
+		data.weaponHighlight.Enabled = state and (data.weaponHighlight.Adornee ~= nil)
+	end
+	if data.billboard then
+		data.billboard.Enabled = state
+	end
 end
 
 local function ensurePlayerVisual(player)
@@ -208,22 +255,23 @@ local function ensurePlayerVisual(player)
 	end
 
 	local char = player.Character
-	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	local head = char and char:FindFirstChild("Head")
+	local valid, head = isValidCharacter(char)
 
-	if not char or not humanoid or humanoid.Health <= 0 or not head then
-		clearPlayerVisual(player)
+	if not valid then
+		if playerVisuals[player] then
+			setVisualEnabled(playerVisuals[player], false)
+		end
 		return
 	end
 
 	local data = playerVisuals[player]
-	if not data or data.character ~= char then
+	if not data or data.character ~= char or not data.bodyHighlight or not data.bodyHighlight.Parent or not data.billboard or not data.billboard.Parent then
 		clearPlayerVisual(player)
 
 		local bodyHL = Instance.new("Highlight")
 		bodyHL.Name = "FF_BodyHL"
 		bodyHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		bodyHL.FillTransparency = 0.45
+		bodyHL.FillTransparency = 0.58
 		bodyHL.OutlineTransparency = 0
 		bodyHL.Adornee = char
 		bodyHL.Parent = char
@@ -238,19 +286,20 @@ local function ensurePlayerVisual(player)
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "FF_NameTag"
 		bb.Adornee = head
-		bb.Size = UDim2.new(0, 140, 0, 24)
-		bb.StudsOffset = Vector3.new(0, 2.2, 0)
+		bb.Size = UDim2.new(0, 150, 0, 24)
+		bb.StudsOffset = Vector3.new(0, 2.3, 0)
 		bb.AlwaysOnTop = true
-		bb.Parent = head
+		bb.MaxDistance = 1000
+		bb.Parent = ScreenGui
 
 		local nameLabel = Instance.new("TextLabel")
 		nameLabel.Size = UDim2.new(1, 0, 1, 0)
 		nameLabel.BackgroundTransparency = 1
 		nameLabel.BorderSizePixel = 0
-		nameLabel.Text = player.Name
+		nameLabel.Text = player.DisplayName ~= "" and player.DisplayName or player.Name
 		nameLabel.Font = Enum.Font.GothamBold
 		nameLabel.TextSize = 13
-		nameLabel.TextStrokeTransparency = 0.2
+		nameLabel.TextStrokeTransparency = 0.25
 		nameLabel.Parent = bb
 
 		data = {
@@ -263,6 +312,10 @@ local function ensurePlayerVisual(player)
 		}
 		playerVisuals[player] = data
 	end
+
+	data.bodyHighlight.Adornee = char
+	data.billboard.Adornee = head
+	setVisualEnabled(data, true)
 
 	local weapon = getEquippedWeapon(char)
 	if weapon then
