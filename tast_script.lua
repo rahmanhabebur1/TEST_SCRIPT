@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
@@ -26,6 +27,8 @@ local Theme = {
 	TextSub = Color3.fromRGB(145, 160, 185),
 	Stroke = Color3.fromRGB(42, 62, 95),
 	ToggleOff = Color3.fromRGB(45, 52, 66),
+	PirateRed = Color3.fromRGB(255, 55, 55),
+	MarineTeal = Color3.fromRGB(9, 118, 143), -- #09768f
 }
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -393,15 +396,164 @@ local function addFeatureButton(opts)
 end
 
 -- ==========================================
--- Placeholder Slots (পরে যে ফিচার বলবেন এখানে বসবে)
+-- 1st Slot Logic: Player ESP (Username + Level + Health)
+-- ==========================================
+local PlayerESP = {
+	Enabled = false,
+	Objects = {},
+	Connections = {},
+}
+
+local function getPlayerLevel(player)
+	local data = player:FindFirstChild("Data")
+	if data then
+		local levelVal = data:FindFirstChild("Level")
+		if levelVal and levelVal.Value ~= nil then
+			return tostring(levelVal.Value)
+		end
+	end
+
+	local leaderstats = player:FindFirstChild("leaderstats")
+	if leaderstats then
+		local lvl = leaderstats:FindFirstChild("Level") or leaderstats:FindFirstChild("Lvl")
+		if lvl and lvl.Value ~= nil then
+			return tostring(lvl.Value)
+		end
+	end
+
+	return "?"
+end
+
+local function getFactionColor(player)
+	local teamName = player.Team and string.lower(player.Team.Name) or ""
+	if string.find(teamName, "pirate", 1, true) then
+		return Theme.PirateRed
+	elseif string.find(teamName, "marine", 1, true) then
+		return Theme.MarineTeal
+	end
+	return Theme.TextMain
+end
+
+local function removePlayerESP(player)
+	local espData = PlayerESP.Objects[player]
+	if espData then
+		if espData.Billboard then
+			espData.Billboard:Destroy()
+		end
+		PlayerESP.Objects[player] = nil
+	end
+end
+
+local function createOrUpdatePlayerESP(player)
+	if player == LocalPlayer or not PlayerESP.Enabled then
+		removePlayerESP(player)
+		return
+	end
+
+	local character = player.Character
+	local head = character and (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart"))
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	if not character or not head or not humanoid then
+		removePlayerESP(player)
+		return
+	end
+
+	local espData = PlayerESP.Objects[player]
+	if not espData or espData.Adornee ~= head then
+		removePlayerESP(player)
+
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "MD_GAMER_ESP"
+		billboard.Adornee = head
+		billboard.Size = UDim2.new(0, 180, 0, 38)
+		billboard.StudsOffset = Vector3.new(0, 2.4, 0)
+		billboard.AlwaysOnTop = true
+		billboard.MaxDistance = 5000
+		billboard.Parent = parentGui
+
+		local nameLevelLbl = Instance.new("TextLabel")
+		nameLevelLbl.Name = "NameLevel"
+		nameLevelLbl.Size = UDim2.new(1, 0, 0.55, 0)
+		nameLevelLbl.Position = UDim2.new(0, 0, 0, 0)
+		nameLevelLbl.BackgroundTransparency = 1
+		nameLevelLbl.Font = Enum.Font.GothamBold
+		nameLevelLbl.TextSize = 13
+		nameLevelLbl.TextStrokeTransparency = 0.25
+		nameLevelLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		nameLevelLbl.Parent = billboard
+
+		local healthLbl = Instance.new("TextLabel")
+		healthLbl.Name = "Health"
+		healthLbl.Size = UDim2.new(1, 0, 0.45, 0)
+		healthLbl.Position = UDim2.new(0, 0, 0.55, 0)
+		healthLbl.BackgroundTransparency = 1
+		healthLbl.TextColor3 = Color3.fromRGB(220, 255, 230)
+		healthLbl.Font = Enum.Font.GothamSemibold
+		healthLbl.TextSize = 11
+		healthLbl.TextStrokeTransparency = 0.3
+		healthLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		healthLbl.Parent = billboard
+
+		espData = {
+			Billboard = billboard,
+			Adornee = head,
+			NameLevel = nameLevelLbl,
+			Health = healthLbl,
+		}
+		PlayerESP.Objects[player] = espData
+	end
+
+	local levelStr = getPlayerLevel(player)
+	local factionColor = getFactionColor(player)
+	local currentHp = math.max(0, math.floor(humanoid.Health + 0.5))
+
+	espData.NameLevel.Text = string.format("(%s)(%s)", player.Name, levelStr)
+	espData.NameLevel.TextColor3 = factionColor
+	espData.Health.Text = string.format("(%d)", currentHp)
+end
+
+local function setPlayerESP(enabled)
+	PlayerESP.Enabled = enabled
+
+	for _, conn in ipairs(PlayerESP.Connections) do
+		conn:Disconnect()
+	end
+	table.clear(PlayerESP.Connections)
+
+	if not enabled then
+		for player in pairs(PlayerESP.Objects) do
+			removePlayerESP(player)
+		end
+		return
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		createOrUpdatePlayerESP(plr)
+	end
+
+	table.insert(PlayerESP.Connections, Players.PlayerRemoving:Connect(function(plr)
+		removePlayerESP(plr)
+	end))
+
+	table.insert(PlayerESP.Connections, RunService.RenderStepped:Connect(function()
+		if not PlayerESP.Enabled then return end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			createOrUpdatePlayerESP(plr)
+		end
+	end))
+end
+
+-- ==========================================
+-- Feature Slots (1st Slot Active + Next Slots Ready)
 -- ==========================================
 addFeatureToggle({
-	Name = "Feature Slot 01",
-	Desc = "Add custom toggle logic later",
+	Name = "Player ESP",
+	Desc = "(Name)(Level) & (Health)",
 	Order = 1,
 	Default = false,
 	Callback = function(enabled)
-		print("[MD_GAMER] Slot 01:", enabled)
+		setPlayerESP(enabled)
 	end
 })
 
