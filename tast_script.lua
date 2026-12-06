@@ -1,378 +1,446 @@
+-- ==========================================
+-- MD_GAMER | Delta Executor Custom Lua UI
+-- ==========================================
+
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
 local LocalPlayer = Players.LocalPlayer
 
-local ESP_ENABLED = false
-local connections = {}
-local playerVisuals = {}
-
-local COLOR_RED = Color3.fromRGB(255, 45, 45)
-local COLOR_YELLOW = Color3.fromRGB(255, 225, 35)
-local COLOR_GREEN = Color3.fromRGB(45, 240, 90)
-local COLOR_BLUE = Color3.fromRGB(50, 145, 255)
-
-local function getUIParent()
-	if gethui then
-		local ok, hui = pcall(gethui)
-		if ok and hui then
-			return hui
-		end
-	end
-	local okCore, core = pcall(function()
-		return game:GetService("CoreGui")
-	end)
-	if okCore and core then
-		return core
-	end
-	return LocalPlayer:WaitForChild("PlayerGui")
+-- পুরোনো UI থাকলে রিমুভ করা
+local parentGui = (gethui and gethui()) or CoreGui
+if parentGui:FindFirstChild("MD_GAMER_UI") then
+	parentGui.MD_GAMER_UI:Destroy()
 end
 
-pcall(function()
-	local parent = getUIParent()
-	local oldGui = parent:FindFirstChild("FFZ_Clean_ESP")
-	if oldGui then
-		oldGui:Destroy()
-	end
-end)
+-- কালার প্যালেট (ছবির Dark + Blue Glow থিম অনুযায়ী)
+local Theme = {
+	Backdrop = Color3.fromRGB(10, 14, 22),
+	PanelBg = Color3.fromRGB(16, 18, 22),
+	CardBg = Color3.fromRGB(20, 23, 29),
+	BlueGlow = Color3.fromRGB(16, 118, 255),
+	BlueBright = Color3.fromRGB(56, 162, 255),
+	TextMain = Color3.fromRGB(245, 248, 255),
+	TextSub = Color3.fromRGB(145, 160, 185),
+	Stroke = Color3.fromRGB(42, 62, 95),
+	ToggleOff = Color3.fromRGB(45, 52, 66),
+}
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "FFZ_Clean_ESP"
+ScreenGui.Name = "MD_GAMER_UI"
 ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.DisplayOrder = 2147483647
-ScreenGui.Parent = getUIParent()
+ScreenGui.Parent = parentGui
 
-local FloatingIcon = Instance.new("TextButton")
-FloatingIcon.Name = "FF_Icon"
-FloatingIcon.Size = UDim2.new(0, 46, 0, 46)
-FloatingIcon.Position = UDim2.new(0.07, 0, 0.25, 0)
-FloatingIcon.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-FloatingIcon.BackgroundTransparency = 0.08
-FloatingIcon.Text = "FF"
-FloatingIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
-FloatingIcon.Font = Enum.Font.GothamBlack
-FloatingIcon.TextSize = 18
-FloatingIcon.BorderSizePixel = 0
-FloatingIcon.Active = true
-FloatingIcon.Parent = ScreenGui
+-- Drag ফাংশন (মোবাইল ও পিসি উভয়ের জন্য স্মুথ)
+local function makeDraggable(frame, dragHandle)
+	local dragging = false
+	local dragInput, dragStart, startPos
 
-Instance.new("UICorner", FloatingIcon).CornerRadius = UDim.new(1, 0)
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
 
-local IconStroke = Instance.new("UIStroke")
-IconStroke.Color = Color3.fromRGB(255, 70, 70)
-IconStroke.Thickness = 1.5
-IconStroke.Parent = FloatingIcon
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
 
+	dragHandle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- ==========================================
+-- Floating Open/Hide Button (Joystick Friendly)
+-- ==========================================
+local FloatBtn = Instance.new("TextButton")
+FloatBtn.Name = "MD_GAMER_Float"
+FloatBtn.Size = UDim2.new(0, 46, 0, 46)
+FloatBtn.Position = UDim2.new(0.04, 0, 0.22, 0)
+FloatBtn.BackgroundColor3 = Theme.PanelBg
+FloatBtn.Text = "MD"
+FloatBtn.TextColor3 = Theme.BlueBright
+FloatBtn.Font = Enum.Font.GothamBlack
+FloatBtn.TextSize = 14
+FloatBtn.AutoButtonColor = false
+FloatBtn.Parent = ScreenGui
+
+local floatCorner = Instance.new("UICorner")
+floatCorner.CornerRadius = UDim.new(1, 0)
+floatCorner.Parent = FloatBtn
+
+local floatStroke = Instance.new("UIStroke")
+floatStroke.Color = Theme.BlueGlow
+floatStroke.Thickness = 1.8
+floatStroke.Parent = FloatBtn
+
+-- ==========================================
+-- Main Window (ছবির মতো Rounded Dark Card)
+-- ==========================================
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 190, 0, 96)
-MainFrame.Position = UDim2.new(0.15, 0, 0.25, 0)
-MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-MainFrame.BackgroundTransparency = 0.06
+MainFrame.Size = UDim2.new(0, 440, 0, 275)
+MainFrame.Position = UDim2.new(0.5, -220, 0.5, -137)
+MainFrame.BackgroundColor3 = Theme.PanelBg
 MainFrame.BorderSizePixel = 0
-MainFrame.Visible = false
-MainFrame.Active = true
+MainFrame.ClipsDescendants = true
 MainFrame.Parent = ScreenGui
 
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 18)
+mainCorner.Parent = MainFrame
 
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -16, 0, 24)
-TitleLabel.Position = UDim2.new(0, 8, 0, 6)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "FFZ MAX"
-TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 12
-TitleLabel.Parent = MainFrame
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Theme.Stroke
+mainStroke.Thickness = 1.2
+mainStroke.Parent = MainFrame
 
-local EspToggle = Instance.new("TextButton")
-EspToggle.Size = UDim2.new(1, -24, 0, 38)
-EspToggle.Position = UDim2.new(0, 12, 0, 38)
-EspToggle.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
-EspToggle.Text = "ESP: OFF"
-EspToggle.TextColor3 = Color3.fromRGB(240, 240, 245)
-EspToggle.Font = Enum.Font.GothamBold
-EspToggle.TextSize = 13
-EspToggle.BorderSizePixel = 0
-EspToggle.Parent = MainFrame
+-- উপরের নীল Glow + Geometric Accent (ছবির টপ লোগো অনুপ্রাণিত)
+local TopGlow = Instance.new("Frame")
+TopGlow.Size = UDim2.new(1, 0, 0, 75)
+TopGlow.Position = UDim2.new(0, 0, 0, 0)
+TopGlow.BackgroundColor3 = Theme.BlueGlow
+TopGlow.BackgroundTransparency = 0.72
+TopGlow.BorderSizePixel = 0
+TopGlow.Parent = MainFrame
 
-Instance.new("UICorner", EspToggle).CornerRadius = UDim.new(0, 8)
+local topGrad = Instance.new("UIGradient")
+topGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.15),
+	NumberSequenceKeypoint.new(1, 1),
+})
+topGrad.Rotation = 90
+topGrad.Parent = TopGlow
 
-local dragging = false
-local dragStart, startPos
-local moved = false
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 44)
+TopBar.BackgroundTransparency = 1
+TopBar.Parent = MainFrame
 
-table.insert(connections, FloatingIcon.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = true
-		moved = false
-		dragStart = input.Position
-		startPos = FloatingIcon.Position
-	end
-end))
+local BrandTitle = Instance.new("TextLabel")
+BrandTitle.Size = UDim2.new(0.65, -16, 1, 0)
+BrandTitle.Position = UDim2.new(0, 16, 0, 0)
+BrandTitle.BackgroundTransparency = 1
+BrandTitle.Text = "MD_GAMER"
+BrandTitle.TextColor3 = Theme.TextMain
+BrandTitle.Font = Enum.Font.GothamBlack
+BrandTitle.TextSize = 15
+BrandTitle.TextXAlignment = Enum.TextXAlignment.Left
+BrandTitle.Parent = TopBar
 
-table.insert(connections, UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		local delta = input.Position - dragStart
-		if delta.Magnitude > 6 then
-			moved = true
-		end
-		FloatingIcon.Position = UDim2.new(
-			startPos.X.Scale,
-			startPos.X.Offset + delta.X,
-			startPos.Y.Scale,
-			startPos.Y.Offset + delta.Y
-		)
-	end
-end))
+local SubBadge = Instance.new("TextLabel")
+SubBadge.Size = UDim2.new(0, 110, 0, 20)
+SubBadge.Position = UDim2.new(0, 115, 0.5, -10)
+SubBadge.BackgroundColor3 = Theme.BlueGlow
+SubBadge.BackgroundTransparency = 0.78
+SubBadge.Text = "DELTA HUB"
+SubBadge.TextColor3 = Theme.BlueBright
+SubBadge.Font = Enum.Font.GothamBold
+SubBadge.TextSize = 10
+SubBadge.Parent = TopBar
 
-table.insert(connections, UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if dragging and not moved then
-			MainFrame.Visible = not MainFrame.Visible
-		end
-		dragging = false
-	end
-end))
-local function isTeammate(player)
-	if not LocalPlayer.Team or not player.Team then
-		return false
-	end
-	return LocalPlayer.Team == player.Team
-end
+local badgeCorner = Instance.new("UICorner")
+badgeCorner.CornerRadius = UDim.new(1, 0)
+badgeCorner.Parent = SubBadge
 
-local function isValidCharacter(char)
-	if not char or not char:IsDescendantOf(workspace) then
-		return false, nil, nil
-	end
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	local head = char:FindFirstChild("Head")
-	local root = char:FindFirstChild("HumanoidRootPart") or head
-	if not humanoid or humanoid.Health <= 0 or not head or not root then
-		return false, nil, nil
-	end
-	if head.Position.Magnitude < 2 or root.Position.Magnitude < 2 then
-		return false, nil, nil
-	end
-	return true, head, root
-end
+-- ডান কোণায় Pill Toggle (ছবির উপরের ডানদিকের Pill Switch-এর মতো)
+local PillSwitch = Instance.new("TextButton")
+PillSwitch.Size = UDim2.new(0, 46, 0, 22)
+PillSwitch.Position = UDim2.new(1, -62, 0.5, -11)
+PillSwitch.BackgroundColor3 = Theme.BlueGlow
+PillSwitch.Text = ""
+PillSwitch.AutoButtonColor = false
+PillSwitch.Parent = TopBar
 
-local function isBehindWall(character, targetPart)
-	local camera = workspace.CurrentCamera
-	if not camera or not targetPart then
-		return true
-	end
+local pillCorner = Instance.new("UICorner")
+pillCorner.CornerRadius = UDim.new(1, 0)
+pillCorner.Parent = PillSwitch
 
-	local origin = camera.CFrame.Position
-	local direction = targetPart.Position - origin
+local PillKnob = Instance.new("Frame")
+PillKnob.Size = UDim2.new(0, 16, 0, 16)
+PillKnob.Position = UDim2.new(1, -19, 0.5, -8)
+PillKnob.BackgroundColor3 = Theme.TextMain
+PillKnob.BorderSizePixel = 0
+PillKnob.Parent = PillSwitch
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.IgnoreWater = true
+local knobCorner = Instance.new("UICorner")
+knobCorner.CornerRadius = UDim.new(1, 0)
+knobCorner.Parent = PillKnob
 
-	local ignoreList = {}
-	if LocalPlayer.Character then
-		table.insert(ignoreList, LocalPlayer.Character)
-	end
-	table.insert(ignoreList, character)
-	params.FilterDescendantsInstances = ignoreList
+local compactMode = false
+PillSwitch.MouseButton1Click:Connect(function()
+	compactMode = not compactMode
+	TweenService:Create(PillKnob, TweenInfo.new(0.18), {
+		Position = compactMode and UDim2.new(0, 3, 0.5, -8) or UDim2.new(1, -19, 0.5, -8)
+	}):Play()
+	TweenService:Create(PillSwitch, TweenInfo.new(0.18), {
+		BackgroundColor3 = compactMode and Theme.ToggleOff or Theme.BlueGlow
+	}):Play()
+	TweenService:Create(MainFrame, TweenInfo.new(0.22), {
+		Size = compactMode and UDim2.new(0, 360, 0, 215) or UDim2.new(0, 440, 0, 275)
+	}):Play()
+end)
 
-	local result = workspace:Raycast(origin, direction, params)
-	return result ~= nil
-end
+-- Features Container (Scrollable Grid)
+local Container = Instance.new("ScrollingFrame")
+Container.Size = UDim2.new(1, -24, 1, -56)
+Container.Position = UDim2.new(0, 12, 0, 48)
+Container.BackgroundTransparency = 1
+Container.ScrollBarThickness = 3
+Container.ScrollBarImageColor3 = Theme.BlueGlow
+Container.CanvasSize = UDim2.new(0, 0, 0, 0)
+Container.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Container.Parent = MainFrame
 
-local function getEquippedWeapon(character)
-	if not character then
-		return nil
-	end
-	for _, item in ipairs(character:GetChildren()) do
-		if item:IsA("Tool") then
-			return item
-		end
-	end
-	for _, model in ipairs(character:GetChildren()) do
-		if model:IsA("Model") and (model.Name:lower():find("gun") or model.Name:lower():find("weapon")) then
-			return model
-		end
-	end
-	return nil
-end
+local Grid = Instance.new("UIGridLayout")
+Grid.CellSize = UDim2.new(0.485, 0, 0, 68)
+Grid.CellPadding = UDim2.new(0.03, 0, 0, 10)
+Grid.SortOrder = Enum.SortOrder.LayoutOrder
+Grid.Parent = Container
 
-local function clearPlayerVisual(player)
-	local data = playerVisuals[player]
-	if data then
-		pcall(function()
-			if data.bodyHighlight then
-				data.bodyHighlight:Destroy()
-			end
-			if data.weaponHighlight then
-				data.weaponHighlight:Destroy()
-			end
-			if data.billboard then
-				data.billboard:Destroy()
-			end
-		end)
-		playerVisuals[player] = nil
-	end
-end
+-- ==========================================
+-- Feature Builder Functions (ভবিষ্যতের ফিচার যোগ করার জন্য)
+-- ==========================================
 
-local function clearAllESP()
-	for player in pairs(playerVisuals) do
-		clearPlayerVisual(player)
-	end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character then
-			for _, obj in ipairs(plr.Character:GetDescendants()) do
-				if obj:IsA("Highlight") and (obj.Name == "FF_BodyHL" or obj.Name == "FF_WeaponHL") then
-					pcall(function()
-						obj:Destroy()
-					end)
-				end
-			end
-		end
-	end
-end
+-- ১. Spotlight Card Toggle তৈরি করার ফাংশন
+local function addFeatureToggle(opts)
+	local card = Instance.new("Frame")
+	card.BackgroundColor3 = Theme.CardBg
+	card.BorderSizePixel = 0
+	card.LayoutOrder = opts.Order or 10
+	card.Parent = Container
 
-local function setVisualEnabled(data, state)
-	if data.bodyHighlight then
-		data.bodyHighlight.Enabled = state
-	end
-	if data.weaponHighlight then
-		data.weaponHighlight.Enabled = state and (data.weaponHighlight.Adornee ~= nil)
-	end
-	if data.billboard then
-		data.billboard.Enabled = state
-	end
-end
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = card
 
-local function ensurePlayerVisual(player)
-	if player == LocalPlayer or not ESP_ENABLED then
-		clearPlayerVisual(player)
-		return
-	end
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.Stroke
+	stroke.Transparency = 0.45
+	stroke.Thickness = 1
+	stroke.Parent = card
 
-	local char = player.Character
-	local valid, head = isValidCharacter(char)
+	-- ছবির মতো কার্ডের ভেতরে নীল Spotlight Gradient
+	local spot = Instance.new("Frame")
+	spot.Size = UDim2.new(1, 0, 0.65, 0)
+	spot.BackgroundColor3 = Theme.BlueGlow
+	spot.BackgroundTransparency = 0.86
+	spot.BorderSizePixel = 0
+	spot.Parent = card
 
-	if not valid then
-		if playerVisuals[player] then
-			setVisualEnabled(playerVisuals[player], false)
-		end
-		return
-	end
+	local spotCorner = Instance.new("UICorner")
+	spotCorner.CornerRadius = UDim.new(0, 12)
+	spotCorner.Parent = spot
 
-	local data = playerVisuals[player]
-	if not data or data.character ~= char or not data.bodyHighlight or not data.bodyHighlight.Parent or not data.billboard or not data.billboard.Parent then
-		clearPlayerVisual(player)
+	local spotGrad = Instance.new("UIGradient")
+	spotGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	spotGrad.Rotation = 90
+	spotGrad.Parent = spot
 
-		local bodyHL = Instance.new("Highlight")
-		bodyHL.Name = "FF_BodyHL"
-		bodyHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		bodyHL.FillTransparency = 0.58
-		bodyHL.OutlineTransparency = 0
-		bodyHL.Adornee = char
-		bodyHL.Parent = char
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -64, 0, 22)
+	titleLbl.Position = UDim2.new(0, 12, 0, 10)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = opts.Name or "Feature"
+	titleLbl.TextColor3 = Theme.TextMain
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 13
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.Parent = card
 
-		local weaponHL = Instance.new("Highlight")
-		weaponHL.Name = "FF_WeaponHL"
-		weaponHL.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		weaponHL.FillTransparency = 0.35
-		weaponHL.OutlineTransparency = 0
-		weaponHL.Parent = char
+	local descLbl = Instance.new("TextLabel")
+	descLbl.Size = UDim2.new(1, -64, 0, 18)
+	descLbl.Position = UDim2.new(0, 12, 0, 34)
+	descLbl.BackgroundTransparency = 1
+	descLbl.Text = opts.Desc or "Ready for custom logic"
+	descLbl.TextColor3 = Theme.TextSub
+	descLbl.Font = Enum.Font.Gotham
+	descLbl.TextSize = 10
+	descLbl.TextXAlignment = Enum.TextXAlignment.Left
+	descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	descLbl.Parent = card
 
-		local bb = Instance.new("BillboardGui")
-		bb.Name = "FF_NameTag"
-		bb.Adornee = head
-		bb.Size = UDim2.new(0, 150, 0, 24)
-		bb.StudsOffset = Vector3.new(0, 2.3, 0)
-		bb.AlwaysOnTop = true
-		bb.MaxDistance = 1000
-		bb.Parent = ScreenGui
+	local state = opts.Default or false
 
-		local nameLabel = Instance.new("TextLabel")
-		nameLabel.Size = UDim2.new(1, 0, 1, 0)
-		nameLabel.BackgroundTransparency = 1
-		nameLabel.BorderSizePixel = 0
-		nameLabel.Text = player.DisplayName ~= "" and player.DisplayName or player.Name
-		nameLabel.Font = Enum.Font.GothamBold
-		nameLabel.TextSize = 13
-		nameLabel.TextStrokeTransparency = 0.25
-		nameLabel.Parent = bb
+	local swBtn = Instance.new("TextButton")
+	swBtn.Size = UDim2.new(0, 40, 0, 20)
+	swBtn.Position = UDim2.new(1, -50, 0.5, -10)
+	swBtn.BackgroundColor3 = state and Theme.BlueGlow or Theme.ToggleOff
+	swBtn.Text = ""
+	swBtn.AutoButtonColor = false
+	swBtn.Parent = card
 
-		data = {
-			character = char,
-			head = head,
-			bodyHighlight = bodyHL,
-			weaponHighlight = weaponHL,
-			billboard = bb,
-			nameLabel = nameLabel
-		}
-		playerVisuals[player] = data
-	end
+	local swCorner = Instance.new("UICorner")
+	swCorner.CornerRadius = UDim.new(1, 0)
+	swCorner.Parent = swBtn
 
-	data.bodyHighlight.Adornee = char
-	data.billboard.Adornee = head
-	setVisualEnabled(data, true)
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 14, 0, 14)
+	knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+	knob.BackgroundColor3 = Theme.TextMain
+	knob.BorderSizePixel = 0
+	knob.Parent = swBtn
 
-	local weapon = getEquippedWeapon(char)
-	if weapon then
-		data.weaponHighlight.Adornee = weapon
-		data.weaponHighlight.Enabled = true
-	else
-		data.weaponHighlight.Adornee = nil
-		data.weaponHighlight.Enabled = false
-	end
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
 
-	local teammate = isTeammate(player)
-	local blocked = isBehindWall(char, head)
-	local activeColor
+	local function setState(newVal)
+		state = newVal
+		TweenService:Create(knob, TweenInfo.new(0.15), {
+			Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+		}):Play()
+		TweenService:Create(swBtn, TweenInfo.new(0.15), {
+			BackgroundColor3 = state and Theme.BlueGlow or Theme.ToggleOff
+		}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.15), {
+			Color = state and Theme.BlueBright or Theme.Stroke
+		}):Play()
 
-	if teammate then
-		activeColor = blocked and COLOR_BLUE or COLOR_GREEN
-		data.nameLabel.TextColor3 = COLOR_GREEN
-	else
-		activeColor = blocked and COLOR_YELLOW or COLOR_RED
-		data.nameLabel.TextColor3 = COLOR_RED
-	end
-
-	data.bodyHighlight.FillColor = activeColor
-	data.bodyHighlight.OutlineColor = activeColor
-
-	if data.weaponHighlight.Enabled then
-		data.weaponHighlight.FillColor = activeColor
-		data.weaponHighlight.OutlineColor = activeColor
-	end
-end
-
-table.insert(connections, EspToggle.MouseButton1Click:Connect(function()
-	ESP_ENABLED = not ESP_ENABLED
-	if ESP_ENABLED then
-		EspToggle.Text = "ESP: ON"
-		EspToggle.BackgroundColor3 = Color3.fromRGB(32, 130, 75)
-	else
-		EspToggle.Text = "ESP: OFF"
-		EspToggle.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
-		clearAllESP()
-	end
-end))
-
-table.insert(connections, RunService.RenderStepped:Connect(function()
-	if not ESP_ENABLED then
-		return
-	end
-
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player ~= LocalPlayer then
-			pcall(function()
-				ensurePlayerVisual(player)
+		if opts.Callback then
+			task.spawn(function()
+				opts.Callback(state)
 			end)
 		end
 	end
-end))
 
-table.insert(connections, Players.PlayerRemoving:Connect(function(player)
-	clearPlayerVisual(player)
-end))
+	swBtn.MouseButton1Click:Connect(function()
+		setState(not state)
+	end)
+
+	return {
+		Set = setState,
+		Get = function() return state end
+	}
+end
+
+-- ২. Action Button Card তৈরি করার ফাংশন
+local function addFeatureButton(opts)
+	local card = Instance.new("TextButton")
+	card.BackgroundColor3 = Theme.CardBg
+	card.Text = ""
+	card.AutoButtonColor = false
+	card.LayoutOrder = opts.Order or 20
+	card.Parent = Container
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = card
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.Stroke
+	stroke.Transparency = 0.45
+	stroke.Thickness = 1
+	stroke.Parent = card
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -24, 0, 22)
+	titleLbl.Position = UDim2.new(0, 12, 0, 10)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = opts.Name or "Action"
+	titleLbl.TextColor3 = Theme.TextMain
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 13
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.Parent = card
+
+	local descLbl = Instance.new("TextLabel")
+	descLbl.Size = UDim2.new(1, -24, 0, 18)
+	descLbl.Position = UDim2.new(0, 12, 0, 34)
+	descLbl.BackgroundTransparency = 1
+	descLbl.Text = opts.Desc or "Tap to trigger"
+	descLbl.TextColor3 = Theme.TextSub
+	descLbl.Font = Enum.Font.Gotham
+	descLbl.TextSize = 10
+	descLbl.TextXAlignment = Enum.TextXAlignment.Left
+	descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	descLbl.Parent = card
+
+	card.MouseButton1Click:Connect(function()
+		TweenService:Create(card, TweenInfo.new(0.1), { BackgroundColor3 = Color3.fromRGB(28, 38, 56) }):Play()
+		task.delay(0.12, function()
+			TweenService:Create(card, TweenInfo.new(0.15), { BackgroundColor3 = Theme.CardBg }):Play()
+		end)
+		if opts.Callback then
+			task.spawn(opts.Callback)
+		end
+	end)
+end
+
+-- ==========================================
+-- Placeholder Slots (পরে যে ফিচার বলবেন এখানে বসবে)
+-- ==========================================
+addFeatureToggle({
+	Name = "Feature Slot 01",
+	Desc = "Add custom toggle logic later",
+	Order = 1,
+	Default = false,
+	Callback = function(enabled)
+		print("[MD_GAMER] Slot 01:", enabled)
+	end
+})
+
+addFeatureToggle({
+	Name = "Feature Slot 02",
+	Desc = "Add custom toggle logic later",
+	Order = 2,
+	Default = false,
+	Callback = function(enabled)
+		print("[MD_GAMER] Slot 02:", enabled)
+	end
+})
+
+addFeatureButton({
+	Name = "Feature Slot 03",
+	Desc = "Add custom button action later",
+	Order = 3,
+	Callback = function()
+		print("[MD_GAMER] Slot 03 triggered")
+	end
+})
+
+addFeatureButton({
+	Name = "Feature Slot 04",
+	Desc = "Add custom button action later",
+	Order = 4,
+	Callback = function()
+		print("[MD_GAMER] Slot 04 triggered")
+	end
+})
+
+-- Floating বাটন দিয়ে UI Show / Hide করা
+local visible = true
+FloatBtn.MouseButton1Click:Connect(function()
+	visible = not visible
+	MainFrame.Visible = visible
+end)
+
+makeDraggable(MainFrame, TopBar)
+makeDraggable(FloatBtn, FloatBtn)
+
+print("MD_GAMER UI Loaded Successfully!")
