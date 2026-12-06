@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
@@ -545,7 +547,125 @@ local function setPlayerESP(enabled)
 end
 
 -- ==========================================
--- Feature Slots (1st Slot Active + Next Slots Ready)
+-- 2nd Slot Logic: Auto Attack (30m Range M1 for Equipped Tool)
+-- ==========================================
+local AutoAttack = {
+	Enabled = false,
+	Range = 30, -- 30 studs/meters range
+	Interval = 0.14,
+	Thread = nil,
+}
+
+local function isPlayerCharacter(model)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character == model then
+			return true
+		end
+	end
+	return false
+end
+
+local function getEquippedTool()
+	local char = LocalPlayer.Character
+	if not char then return nil end
+	for _, child in ipairs(char:GetChildren()) do
+		if child:IsA("Tool") then
+			return child
+		end
+	end
+	return nil
+end
+
+local function getNearestNpcInRange(maxRange)
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	local searchRoots = enemiesFolder and { enemiesFolder } or { Workspace }
+
+	local closestTarget = nil
+	local closestDist = maxRange
+
+	for _, folder in ipairs(searchRoots) do
+		for _, obj in ipairs(folder:GetDescendants()) do
+			if obj:IsA("Model") and obj ~= char and not isPlayerCharacter(obj) then
+				local hum = obj:FindFirstChildOfClass("Humanoid")
+				local targetRoot = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+				if hum and targetRoot and hum.Health > 0 then
+					local dist = (targetRoot.Position - root.Position).Magnitude
+					if dist <= closestDist then
+						closestDist = dist
+						closestTarget = {
+							Model = obj,
+							Humanoid = hum,
+							Part = targetRoot,
+							Distance = dist,
+						}
+					end
+				end
+			end
+		end
+	end
+
+	return closestTarget
+end
+
+local function triggerM1Attack(tool, target)
+	if not tool or not tool.Parent then return end
+
+	-- ক্যামেরা বা জয়স্টিক লক না করে শুধু টুল/হাতের দিক টার্গেটের দিকে অ্যালাইন করা
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and target and target.Part then
+		local lookPos = Vector3.new(target.Part.Position.X, root.Position.Y, target.Part.Position.Z)
+		if (lookPos - root.Position).Magnitude > 0.05 then
+			root.CFrame = CFrame.lookAt(root.Position, lookPos)
+		end
+	end
+
+	pcall(function()
+		tool:Activate()
+	end)
+
+	-- Mobile / Touch / Mouse M1 input fallback (screen & joystick remain free)
+	if VirtualInputManager then
+		local cam = Workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+		local x, y = vp.X * 0.72, vp.Y * 0.65
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+			task.delay(0.03, function()
+				VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+			end)
+		end)
+	end
+end
+
+local function setAutoAttack(enabled)
+	AutoAttack.Enabled = enabled
+
+	if not enabled then
+		AutoAttack.Thread = nil
+		return
+	end
+
+	AutoAttack.Thread = task.spawn(function()
+		while AutoAttack.Enabled do
+			local target = getNearestNpcInRange(AutoAttack.Range)
+			if target then
+				local tool = getEquippedTool()
+				if tool then
+					triggerM1Attack(tool, target)
+				end
+			end
+			task.wait(AutoAttack.Interval)
+		end
+	end)
+end
+
+-- ==========================================
+-- Feature Slots (1st & 2nd Active + Next Slots Ready)
 -- ==========================================
 addFeatureToggle({
 	Name = "Player ESP",
@@ -558,12 +678,12 @@ addFeatureToggle({
 })
 
 addFeatureToggle({
-	Name = "Feature Slot 02",
-	Desc = "Add custom toggle logic later",
+	Name = "Auto Attack",
+	Desc = "30m NPC M1 (All Equipped)",
 	Order = 2,
 	Default = false,
 	Callback = function(enabled)
-		print("[MD_GAMER] Slot 02:", enabled)
+		setAutoAttack(enabled)
 	end
 })
 
